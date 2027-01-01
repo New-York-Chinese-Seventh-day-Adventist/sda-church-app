@@ -909,8 +909,8 @@ screens, such as the Bible reader's layout or the library, listed under `groups`
 the App Store copies. The release PR waits only for the slowest group.
 
 **Adding a key screen.** Give it the `group` for its part of the app, as `groups`
-describes. A test fails if any group would take more than 9 minutes to capture on the
-iPhone or Android, or 8 on the iPad. The limit is a reminder to prune, not a rule:
+describes. A test fails if any group would take more than 10 minutes to capture on the
+iPhone, or 9 on Android or the iPad. The limit is a reminder to prune, not a rule:
 
 1. Prune first: drop variants that repeat what another shot already shows, such as a
    dark or Chinese copy of a screen whose layout doesn't change, and screens no longer
@@ -1044,6 +1044,15 @@ couldn't reach them either", or that the runner reached them, so the app is at f
 The lock screen's 10- and 30-second skips can't be pressed in the Simulator; a unit
 test (`test/bible-audio-service.test.ts`) checks the app passes those intervals, and the
 TestFlight check covers the rest.
+
+**Home's six cards.** `home-card-sweep`, in the `bible-reading` group, guards Home's
+two-a-row cards on the iPhone, iPad, Android phone, and Android tablet (#1011). Home's
+`state=card-sweep` (`components/HomeCardSweep.tsx`) lays the real cards out on the device
+at every size the phone's text and the app's make together, in several window widths and
+every language, and measures each layout as drawn. Each one starts badly first, such as
+with no width yet: until 2.1.1 that could leave six thin cards in one row until the app
+restarted. The result is a record too (`screenshot-cards`), which both captures wait for,
+so a failure names the layouts that broke.
 
 **Text checks.** `scripts/check-screens.cjs` then reads each screenshot's text with
 Apple's Vision framework (`scripts/ocr-screens.swift`, built into macOS) and checks what
@@ -1191,7 +1200,7 @@ Store release, are how iPad layouts get tested.
   Connect's **iPad 13-inch display** slot takes.
 - **Time.** About 20 seconds a shot, against the iPhone's 14 (`shotCost` adds 5), and 5
   to 7 more to read each shot's text. A test flags a group whose iPad shots would take
-  more than 8 minutes, against the iPhone's 9: a reminder to prune, then to rebalance
+  more than 9 minutes, against the iPhone's 10: a reminder to prune, then to rebalance
   the groups, and only then to raise the limit. It was 7 until #456, when
   `worship-and-you` took the bulletin's shots: on
   [1.8.0's release run](https://github.com/New-York-Chinese-Seventh-day-Adventist/sda-church-app/actions/runs/42843605635) that group's iPhone and iPad shots took 12.5

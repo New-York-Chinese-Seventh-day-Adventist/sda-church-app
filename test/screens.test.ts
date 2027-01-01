@@ -128,7 +128,9 @@ describe('key screen list (test/screens/screens.json)', () => {
 
   it('checks Bible audio and Quick Look on the iPhone only, with records the capture knows (#551)', () => {
     const { RECORDS } = require('../scripts/key-screen-records.cjs');
-    const recorded = config.screens.filter((screen: { record?: string }) => screen.record);
+    const recorded = config.screens.filter(
+      (screen: { name: string; record?: string }) => screen.record && screen.name !== 'home-card-sweep',
+    );
     expect(recorded.map((screen: { name: string }) => screen.name).sort()).toEqual([
       'bible-audio-playing',
       'sabbath-school-lesson-viewer',
@@ -144,7 +146,8 @@ describe('key screen list (test/screens/screens.json)', () => {
     }
     const playing = config.screens.find((screen: { name: string }) => screen.name === 'bible-audio-playing');
     expect(playing.path).toMatch(/^bible\?.*&play=1$/);
-    expect(planCaptures(config, 'android').some((shot: { record?: string }) => shot.record)).toBe(false);
+    const onAndroid = planCaptures(config, 'android').filter((shot: { record?: string }) => shot.record);
+    expect(onAndroid.map((shot: { name: string }) => shot.name)).toEqual(['home-card-sweep-default']);
     // Its later shot, and the time it usually takes to start, count in its group's time.
     const shot = shots.find((each: { name: string }) => each.name === 'bible-audio-playing-default');
     expect(shotCost(shot)).toBe(shot.wait + RECORDS[shot.record].typical + 10 + 5);
@@ -152,8 +155,27 @@ describe('key screen list (test/screens/screens.json)', () => {
     expect(shotCost(lesson)).toBe(lesson.wait + RECORDS[lesson.record].typical + 5);
   });
 
+  it("measures Home's six cards at every text size on the iPhone, the iPad, and both Android devices (#1011)", () => {
+    const { RECORDS } = require('../scripts/key-screen-records.cjs');
+    for (const platform of ['ios', 'ipad', 'android', 'android-tablet']) {
+      const sweeps = planCaptures(config, platform).filter((shot: { screen: string }) => shot.screen === 'home-card-sweep');
+      expect({ platform, shots: sweeps.length, record: sweeps[0]?.record }).toEqual({
+        platform,
+        shots: 1,
+        record: 'screenshot-cards',
+      });
+      expect(sweeps[0].url).toBe('sdachurchapp://?state=card-sweep');
+    }
+    expect(RECORDS).toHaveProperty('screenshot-cards');
+    // Android's capture waits for the result and fails on it, as the iPhone's does.
+    const android = repoFile('scripts/capture-android-screens.cjs');
+    expect(android).toContain('await waitForRecord(() => readAppRecord(pkg, workDir, shot.record), recorded)');
+    expect(android).toContain('problems.push(...(await recorded.check({ first: record })).problems)');
+  });
+
   it('asks a screen only for a state or section it knows, from its path (#456)', () => {
     const screenFiles: Record<string, string> = {
+      '': 'app/(tabs)/index.tsx',
       'home/bulletin': 'app/(tabs)/home/bulletin.tsx',
       'home/discover': 'app/(tabs)/home/discover.tsx',
       // The routes show the hymnal page, which reads the path.
@@ -168,6 +190,7 @@ describe('key screen list (test/screens/screens.json)', () => {
       'bulletin-load-failed',
       'bulletin-program',
       'discover-steps',
+      'home-card-sweep',
       'hymnal-hymns',
       'hymnal-scrolled',
       'you-announcements',
@@ -717,7 +740,7 @@ describe('key-screen groups', () => {
     }
   });
 
-  it('flags a group over 9 minutes of capture, as a reminder to prune its screenshots', () => {
+  it('flags a group over 10 minutes of capture, as a reminder to prune its screenshots', () => {
     // The 6-minute limit is a reminder, not a rule. When a group passes it,
     // first prune: drop variants that repeat what another shot already shows
     // (say, a dark or Chinese copy of a screen whose layout doesn't change),
@@ -733,9 +756,11 @@ describe('key-screen groups', () => {
     // that couldn't load: on the first run with them, 42935088042 on the
     // fork, home's iPhone and iPad shots took 13 minutes, the fastest group,
     // against 22.7 on worship-and-you, which had held them.
+    // Raised to 10 in 2.1.1, when bible-reading, the lightest group, took the
+    // check of Home's cards at every text size (#1011): about 2 minutes.
     for (const group of Object.keys(config.groups)) {
       const seconds = takeGroup(shots, group, config).reduce((sum: number, shot: any) => sum + shotCost(shot), 0);
-      expect({ group, minutes: Math.round(seconds / 6) / 10, over: seconds > 540 }).toMatchObject({ group, over: false });
+      expect({ group, minutes: Math.round(seconds / 6) / 10, over: seconds > 600 }).toMatchObject({ group, over: false });
     }
   });
 
@@ -1199,17 +1224,18 @@ describe('iPad key screens (#324)', () => {
     expect(ipadNames).toEqual(expect.arrayContaining(['bible-cuv-landscape-zh', 'bible-cuvs-landscape-zh-cn', 'bible-spanish-landscape-es']));
   });
 
-  it("flags a group's iPad shots over 8 minutes of capture, the same reminder to prune", () => {
+  it("flags a group's iPad shots over 9 minutes of capture, the same reminder to prune", () => {
     // Measured 20 seconds a shot on the 13-inch iPad, against the iPhone's 14
     // (#324), which shotCost counts. Each runner takes them after its iPhone
     // shots, so the slowest group's total sets the release PR's wait. Raised
     // from 7 minutes to 8, the iPhone's, in #456, when worship-and-you took
     // the bulletin and Sabbath Worship: on 1.8.0's release run, 42843605635,
     // its iPhone and iPad shots took 12.5 minutes, against 18.4 to 20.5 on the
-    // other groups.
+    // other groups. Raised to 9 in 2.1.1, for the check of Home's cards at every
+    // text size (#1011).
     for (const group of Object.keys(config.groups)) {
       const seconds = takeGroup(ipad, group, config).reduce((sum: number, shot: any) => sum + shotCost(shot), 0);
-      expect({ group, minutes: Math.round(seconds / 6) / 10, over: seconds > 480 }).toMatchObject({ group, over: false });
+      expect({ group, minutes: Math.round(seconds / 6) / 10, over: seconds > 540 }).toMatchObject({ group, over: false });
     }
     expect(shotCost(ipad[0])).toBe(shotCost({ ...ipad[0], platform: 'ios' }) + 5);
   });
@@ -1647,8 +1673,8 @@ describe('Android key screens (#372)', () => {
   });
 
   it('keeps every Android group within the same reminder to prune', () => {
-    // 9 minutes, as on the iPhone, since home took Sabbath Worship and the
-    // bulletin that couldn't load (#456).
+    // 9 minutes, since home took Sabbath Worship and the bulletin that couldn't
+    // load (#456). Android checks Home's cards faster than the iPhone does.
     for (const group of Object.keys(config.groups)) {
       const seconds = takeGroup(android, group, config).reduce((sum: number, shot: any) => sum + shotCost(shot), 0);
       expect({ group, over: seconds > 540 }).toEqual({ group, over: false });
@@ -1837,7 +1863,7 @@ describe('Android tablet key screens (#695)', () => {
 
   it('takes the screens the tablet layout changes most, named android-tablet/<screen>-<variant>.png', () => {
     expect([...new Set(tablet.map((shot: { screen: string }) => shot.screen))].sort()).toEqual(
-      ['bible-cuv-cantonese', 'bible-cuvs', 'bible-dual', 'explore', 'home', 'library', 'setup', 'you'],
+      ['bible-cuv-cantonese', 'bible-cuvs', 'bible-dual', 'explore', 'home', 'home-card-sweep', 'library', 'setup', 'you'],
     );
     for (const shot of tablet) expect(shot.file).toBe(`android-tablet/${shot.name}.png`);
     // Each turned to landscape too, where the content column shows, but the
